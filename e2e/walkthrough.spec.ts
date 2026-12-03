@@ -541,8 +541,8 @@ test("海の深さ：覚えた語数で潜り、記録の画面に出て、背�
   await expect(page.locator("#btn_depth_slope")).toBeDisabled();
   await page.locator("#btn_depth_shallows").click();
   await expect(scene).toHaveAttribute("data-depth", "3");
-  // 地の色もその深さの色（浅瀬の上の色 #3aa3c2）
-  expect(await scene.evaluate(el => getComputedStyle(el).backgroundImage)).toContain("rgb(58, 163, 194)");
+  // 地の色もその深さの色（浅瀬の上の色 #70cedc）
+  expect(await scene.evaluate(el => getComputedStyle(el).backgroundImage)).toContain("rgb(112, 206, 220)");
 
   // 選んだ深さと潜った記録は残り、同じ知らせは繰り返さない
   await page.goto("/");
@@ -1327,14 +1327,19 @@ test.describe("透明のときの作り", () => {
   });
 
   /**
-   * 明るいテーマで海の上のカードを透かすと、墨色の文字が濃い青の海の上に乗って読めなかった
-   * （白い縁取りがにじんで見えるだけ。3Dの海を描く前・描けない端末の、海の色の地の上で）。
-   * 海は暗い背景なので、中身を暗いテーマ（海）の色にして、白い文字・紺の縁取りで描く。
+   * 明るいテーマで暗い海（薄明の海・深海）の上のカードを透かすと、墨色の文字が暗い海の上に乗って読めない
+   * （白い縁取りがにじんで見えるだけ）。そこでは中身を暗いテーマ（海）の色にして、白い文字・紺の縁取りで描く。
+   * 明るい海（浅瀬〜沖）では明るいテーマのまま。以前は深さによらず白い文字にしていたので、透明度を上げてから
+   * テーマを切り替えても、カードの中のボタンも文字も色が変わらなかった。
    * 海でない背景（ジャングルの飾り・写真）の上では、これまでどおり墨色に白い縁取り。
    */
-  test("明るいテーマでも、海の上なら白い文字と紺の縁取りで描く", async ({ page }) => {
+  test("明るいテーマでも、暗い海の上なら白い文字と紺の縁取りで描き、明るい海の上ならテーマどおりに描く", async ({ page }) => {
     await page.emulateMedia({ colorScheme: "light" });
-    await page.addInitScript(() => localStorage.setItem("quest_glass", "100"));
+    await page.addInitScript(() => {
+      if (sessionStorage.getItem("seeded")) return;
+      sessionStorage.setItem("seeded", "1");
+      localStorage.setItem("quest_glass", "100");
+    });
     await page.goto("/");
     await waitForVocabulary(page);
     const look = () => page.evaluate(() => {
@@ -1343,11 +1348,29 @@ test.describe("透明のときの作り", () => {
         const [r, g, b] = c.match(/[\d.]+/g)!.map(Number);
         return (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
       };
-      return { text: lum(s.color), halo: lum(/rgba?\([^)]*\)/.exec(s.textShadow)![0]) };
+      const pressed = getComputedStyle(document.getElementById("btn_question_count_10")!).backgroundColor;
+      return { text: lum(s.color), halo: lum(/rgba?\([^)]*\)/.exec(s.textShadow)![0]), pressed: lum(pressed) };
     });
+    // 浅瀬（明るい水色の海）：明るいテーマのまま（墨色の文字・白い縁取り・白い問題数の札）
     let v = await look();
-    expect(v.text, "海の上で文字が白くない").toBeGreaterThan(0.8);
-    expect(v.halo, "海の上で縁取りが暗くない").toBeLessThan(0.3);
+    expect(v.text, "明るい海の上で文字が墨色でない").toBeLessThan(0.3);
+    expect(v.halo).toBeGreaterThan(0.8);
+    expect(v.pressed, "選んでいる問題数が明るいテーマの色でない").toBeGreaterThan(0.8);
+    // テーマを切り替えると、カードの中の文字もボタンも変わる
+    await page.locator('#navigation_bar button[aria-label="暗いテーマに切り替え"]').click();
+    await expect.poll(async () => (await look()).text, { timeout: 2000 }).toBeGreaterThan(0.8);
+    // 地の色には200msの遷移が掛かっているので、落ち着くまで待つ
+    await expect.poll(async () => (await look()).pressed, { message: "暗いテーマにしても問題数の札が白いまま", timeout: 2000 }).toBeLessThan(0.3);
+    await page.locator('#navigation_bar button[aria-label="明るいテーマに切り替え"]').click();
+    await expect.poll(async () => (await look()).text, { timeout: 2000 }).toBeLessThan(0.3);
+
+    // 薄明の海（暗い海）：明るいテーマでも白い文字・紺の縁取り
+    await page.evaluate(() => localStorage.setItem("quest_ocean_reached", "twilight"));
+    await page.reload();
+    await waitForVocabulary(page);
+    v = await look();
+    expect(v.text, "暗い海の上で文字が白くない").toBeGreaterThan(0.8);
+    expect(v.halo, "暗い海の上で縁取りが暗くない").toBeLessThan(0.3);
     // ヘッダーは不透明なので、明るいテーマのまま
     expect(await page.locator("#navigation_bar").evaluate(e => e.closest(".dark"))).toBeNull();
 

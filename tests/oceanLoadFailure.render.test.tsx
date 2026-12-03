@@ -62,10 +62,11 @@ describe("海の3D背景を読み込めなかったとき", () => {
   });
 
   it("明るいテーマでカードを透かしていても、戻った背景（ジャングル）の上では中身を海の色にしない", async () => {
-    // 海の上だけ白い文字・紺の縁取りにする（App の seaGlass）。海の設定のままでも、背景が明るい飾りに戻ったら
+    // 暗い海の上だけ白い文字・紺の縁取りにする（App の seaGlass）。海の設定のままでも、背景が明るい飾りに戻ったら
     // 白い文字が明るい背景に乗って読めなくなる
     localStorage.setItem("quest_theme", "light");
     localStorage.setItem("quest_glass", "100");
+    localStorage.setItem("quest_ocean_reached", "twilight");
     const { default: App } = await import("../src/App");
     render(<App />);
     await waitFor(() => expect(document.getElementById("vocabulary_loading_screen")).toBeNull());

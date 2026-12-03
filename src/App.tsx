@@ -120,7 +120,7 @@ import HeaderBackgroundMenu from "./components/HeaderBackgroundMenu";
 import { applyThemeColor } from "./themeColor";
 import { canRenderOcean, clearOceanChoice, currentOceanEnv, initialOcean, saveOceanChoice } from "./oceanSetting";
 import {
-  DEPTH_STAGES, DepthChoice, oceanGradientCss, readDepthChoice, readReachedStage, saveDepthChoice, saveReachedStage,
+  DEPTH_STAGES, DepthChoice, oceanGradientCss, readDepthChoice, readReachedStage, saveDepthChoice, saveReachedStage, seaIsDark,
   shownStageIndex, stageIndexFor
 } from "./ocean/depth";
 import { newlyMet } from "./ocean/guide";
@@ -904,10 +904,13 @@ export default function App() {
     );
   }, [depthNotice, currentScreen, bgOcean, depthChoice]);
   /**
-   * 明るいテーマで海の上のカードを透かしたとき（18%より上）は、中身を暗いテーマ（海）の色で描く（`#main_payload` に `.dark`）。
-   * 明るいテーマの文字は墨色に白い縁取りなので、カードの地が薄くなると、濃い青の海の上に暗い文字が乗って読めなかった
-   * （とくに3Dの海を描く前・描けない端末の海の色の地は暗い）。暗いテーマと同じ白い文字・紺の縁取りなら海の上でも読める。
-   * 海は明るさの分かっている背景なので、こうして決められる（写真やジャングルの飾りの上では、これまでどおり）。
+   * 明るいテーマで**暗い海**（薄明の海・深海。`seaIsDark`）の上のカードを透かしたとき（18%より上）は、
+   * 中身を暗いテーマ（海）の色で描く（`#main_payload` に `.dark`）。明るいテーマの文字は墨色に白い縁取りなので、
+   * カードの地が薄くなると、暗い海の上に暗い文字が乗って読めない。暗いテーマと同じ白い文字・紺の縁取りにする。
+   * 海は深さごとに明るさの分かっている背景なので、こうして決められる（写真やジャングルの飾りの上では、これまでどおり）。
+   *
+   * 浅瀬から沖までの明るい海では付けない（明るいテーマのまま）。以前は深さによらず付けていたので、
+   * 明るい水色の海の上ではかえって白い文字が読みにくく、テーマを切り替えても中身の色が変わらなかった。
    * 出題中は背景を出さず、カードも透かさないので、明るいテーマのまま。ヘッダーとタブは不透明なので明るいまま
    */
   //
@@ -915,9 +918,9 @@ export default function App() {
   // 背景は明るいので付けない。付けると、明るい飾りの上に白い文字が乗って読めない
   const glassMode = useGlassRegime();
   const [oceanFailed, setOceanFailed] = useState(false);
-  const seaGlass = !isDark && bgOcean && !oceanFailed && glassMode === "clear" && !isTransient(currentScreen);
   const oceanStageIndex = shownStageIndex(depthChoice, oceanReached);
   const oceanDepth = DEPTH_STAGES[oceanStageIndex].depth;
+  const seaGlass = !isDark && bgOcean && !oceanFailed && glassMode === "clear" && seaIsDark(oceanDepth) && !isTransient(currentScreen);
   // 今日解いた問題数（日付が変わっていたら0）
   const todayCount = dailyProgress.date === today ? dailyProgress.count : 0;
   // ログインボーナスをまだ受け取っていない（「記録」のタブに印を付ける）
