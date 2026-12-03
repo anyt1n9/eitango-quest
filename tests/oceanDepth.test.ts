@@ -1,6 +1,8 @@
+import { readFileSync } from "node:fs";
 import { describe, it, expect } from "vitest";
 import {
-  DEPTH_STAGES, abundance, depthAlong, nextStageInfo, oceanGradientCss, parseDepthChoice, shownStageIndex,
+  DARK_THEME_INK, DEPTH_STAGES, LIGHT_THEME_INK, abundance, contrastRatio, depthAlong, nextStageInfo, oceanGradientCss,
+  parseDepthChoice, seaIsDark, shownStageIndex,
   stageIndexFor, type Dweller
 } from "../src/ocean/depth";
 
@@ -73,6 +75,39 @@ describe("深さの段", () => {
       seen.add(css);
     }
     expect(seen.size).toBe(DEPTH_STAGES.length);
+  });
+
+  /**
+   * 明るいテーマで海の上のカードを透かしたとき（18%より上）、中身を白い文字（暗いテーマの色）にするのは暗い海だけ。
+   * 以前は深さによらず白い文字にしていたので、明るい水色の海（浅瀬〜沖）の上ではかえって読みにくく
+   * （描いた海の上で 1.8〜2.7）、テーマを切り替えても中身の色が変わらなかった
+   */
+  it("白い文字にするのは暗い海（薄明の海・深海）だけで、明るい海では明るいテーマの墨色の文字のまま", () => {
+    const dark = DEPTH_STAGES.filter(s => seaIsDark(s.depth)).map(s => s.id);
+    expect(dark).toEqual(["twilight", "deep"]);
+    // 段のあいだの水深でも、近い段と同じに決まる
+    expect(seaIsDark(5)).toBe(false);
+    expect(seaIsDark(300)).toBe(true);
+  });
+
+  /**
+   * 3Dを描く前・描けない端末の地は、描いた海と同じ明るさにする。以前は描いたものより暗く（浅瀬で 0.15。描いた海は 0.49）、
+   * 明るいテーマの墨色の文字が読めなかった（「海が表示されていない時に読みにくい」と言われた）
+   */
+  it("地の色のどこでも、その深さで使う文字の色が読める（4.5以上）", () => {
+    for (const s of DEPTH_STAGES) {
+      const ink = seaIsDark(s.depth) ? DARK_THEME_INK : LIGHT_THEME_INK;
+      for (const c of s.gradient) {
+        expect(contrastRatio(c, ink), `${s.id} ${c}`).toBeGreaterThanOrEqual(4.5);
+      }
+    }
+  });
+
+  it("文字の色は index.css のテーマの墨色・白と同じ", () => {
+    const css = readFileSync(new URL("../src/index.css", import.meta.url), "utf8");
+    const [light, dark] = [...css.matchAll(/--color-gray-900:\s*(#[0-9a-f]{6})/g)].map(m => m[1]);
+    expect(light).toBe(LIGHT_THEME_INK);
+    expect(dark).toBe(DARK_THEME_INK);
   });
 });
 

@@ -30,8 +30,11 @@ export interface DepthStage {
   scene: string;
   /**
    * 3D を描けない端末・読み込むまでの地の色（上・中・下）。
-   * 3D の場面を描いたときの色合いに合わせ、明るさは段階③の前の地（6m・#2f8fb4 から）と同じく
-   * 描いたものより暗めにしてある（どの段も、上ほど明るく下ほど暗い）
+   * 3D の場面を描いた画面の上・真ん中・下の帯の平均の色（ソフトウェアの WebGL で描いて測った）。
+   * 以前は描いたものより暗くしていたが、浅瀬で明るさが 0.15（描いた海は 0.49）しかなく、
+   * 明るいテーマの墨色の文字が読めなかった。そのため明るいテーマでも中身を白い文字にしていたが、
+   * 描いた明るい海の上では白い文字の方がかえって読みにくく（1.8〜2.7）、テーマを切り替えても
+   * 中身の色が変わらなかった。地は描いた海と同じ明るさにし、文字の色は `seaIsDark` で決める
    */
   gradient: readonly [string, string, string];
 }
@@ -44,32 +47,32 @@ export const DEPTH_STAGES: readonly DepthStage[] = [
   {
     id: "shallows", name: "浅瀬", depth: 3, minMastered: 0,
     scene: "日の光が砂地に網目を描く海草の原。ウミガメが草を食みに来る",
-    gradient: ["#3aa3c2", "#11587a", "#052433"],
+    gradient: ["#70cedc", "#56c7d4", "#7cd0d5"],
   },
   {
     id: "reef", name: "サンゴ礁", depth: 8, minMastered: 30,
     scene: "枝サンゴとノウサンゴの礁。色とりどりの小魚とウミガメ、マダラトビエイ",
-    gradient: ["#2a88ae", "#0c4766", "#041927"],
+    gradient: ["#76d4e1", "#3cbfd4", "#52c9d4"],
   },
   {
     id: "slope", name: "礁の斜面", depth: 18, minMastered: 150,
     scene: "海草が消え、ウミウチワが増える。ナポレオンフィッシュがゆっくり通る",
-    gradient: ["#1d6a96", "#0a3757", "#03131f"],
+    gradient: ["#5cd5e5", "#28add5", "#2eb8d6"],
   },
   {
     id: "offshore", name: "沖", depth: 35, minMastered: 500,
     scene: "青だけが残る海。ジンベエザメがゆっくり横切り、クラゲが漂いはじめる",
-    gradient: ["#0e74a3", "#05468a", "#021a3a"],
+    gradient: ["#2fbce6", "#218dd6", "#2298d7"],
   },
   {
     id: "twilight", name: "薄明の海", depth: 90, minMastered: 1500,
     scene: "日の光がわずかに届く暗い青。体を光らせるハダカイワシの群れと光るクラゲ",
-    gradient: ["#061679", "#030c52", "#01041f"],
+    gradient: ["#2132a0", "#1e2b83", "#1e2c83"],
   },
   {
     id: "deep", name: "深海", depth: 250, minMastered: 3500,
     scene: "日の光の届かない海。チョウチンアンコウの提灯と、生き物の光だけが灯る",
-    gradient: ["#03040f", "#010108", "#000003"],
+    gradient: ["#1e1e26", "#1f1f26", "#1e1e24"],
   },
 ];
 
@@ -139,14 +142,53 @@ export function nextStageInfo(mastered: number, reached: number): { stage: Depth
   return { stage: next, remaining, progress };
 }
 
-/** 3D を描けない端末・読み込むまでの地（その段の色）。水深の近い段の色を使う */
-export function oceanGradientCss(depth: number): string {
+/** 水深のいちばん近い段（水深の比で比べる） */
+function nearestStage(depth: number): DepthStage {
   let best = DEPTH_STAGES[0];
   for (const s of DEPTH_STAGES) {
     if (Math.abs(Math.log(s.depth / depth)) < Math.abs(Math.log(best.depth / depth))) best = s;
   }
-  const [a, b, c] = best.gradient;
+  return best;
+}
+
+/** 3D を描けない端末・読み込むまでの地（その段の色）。水深の近い段の色を使う */
+export function oceanGradientCss(depth: number): string {
+  const [a, b, c] = nearestStage(depth).gradient;
   return `linear-gradient(${a}, ${b} 55%, ${c})`;
+}
+
+/** #rrggbb の相対輝度（WCAG の式） */
+export function relativeLuminance(hex: string): number {
+  const ch = [1, 3, 5].map(i => {
+    const c = parseInt(hex.slice(i, i + 2), 16) / 255;
+    return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * ch[0] + 0.7152 * ch[1] + 0.0722 * ch[2];
+}
+
+/** 2色のコントラスト比（WCAG） */
+export function contrastRatio(a: string, b: string): number {
+  const [hi, lo] = [relativeLuminance(a), relativeLuminance(b)].sort((x, y) => y - x);
+  return (hi + 0.05) / (lo + 0.05);
+}
+
+/** 明るいテーマの文字の色（墨。index.css の :root の --color-gray-900）と、暗いテーマの文字の色（白） */
+export const LIGHT_THEME_INK = "#1b1b19";
+export const DARK_THEME_INK = "#f2fbff";
+
+/**
+ * その深さの海が暗いか（墨色の文字より白い文字の方が読める）。
+ *
+ * 明るいテーマで海の上のカードを透かしたとき（18%より上）、海が暗い段（薄明の海・深海）でだけ、
+ * 中身を暗いテーマの色（白い文字）で描くのに使う（App の `seaGlass`）。浅瀬から沖までの海は明るい水色なので、
+ * 明るいテーマの墨色の文字のままの方が読める（描いた海の上で墨色 4.2〜7.5、白 1.8〜2.7）。
+ * 以前は深さによらず白い文字にしていたので、明るい海の上ではかえって読みにくく、
+ * テーマを切り替えても中身の色が変わらなかった。
+ * 地の色のうちいちばん暗い色で比べる（文字は画面の上から下まで並ぶ）。
+ */
+export function seaIsDark(depth: number): boolean {
+  const darkest = [...nearestStage(depth).gradient].sort((a, b) => relativeLuminance(a) - relativeLuminance(b))[0];
+  return contrastRatio(darkest, DARK_THEME_INK) > contrastRatio(darkest, LIGHT_THEME_INK);
 }
 
 /* ------------------------------------------------------------------ 住む生き物 */
