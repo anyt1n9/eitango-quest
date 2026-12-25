@@ -1,4 +1,4 @@
-import type { RankingUser } from "./types";
+import type { Level, RankingUser, UserStats } from "./types";
 
 // 起動時に読むので、ここでは型以外を import しない（storedWords.ts と同じ）
 
@@ -49,4 +49,55 @@ export function sanitizeDailyLog(raw: unknown): DailyLog {
     log[date] = { count: e.count, correct: isFiniteNumber(e.correct) ? e.correct : 0 };
   }
   return log;
+}
+
+/** 回数・点数として使える数（0以上の整数）。数字だけの文字列も数として読む（手での編集で入りうる） */
+function toCount(v: unknown): number {
+  const n = typeof v === "string" && v.trim() !== "" ? Number(v) : v;
+  return isFiniteNumber(n) && n >= 0 ? Math.floor(n) : 0;
+}
+
+const LEVELS: readonly Level[] = ["junior", "senior", "senior2", "senior3", "advanced"];
+
+/**
+ * 保存されていた記録（quest_stats）を、画面が使える形にする。欠けた項目・形の合わない項目は defaults で補う。
+ *
+ * 読み込み（readStoredObject）はオブジェクトであることしか見ないので、`{"score":null}` がそのまま届き
+ * （JSON に NaN を書くと null になる）、「記録」の画面が `null.toLocaleString()` で落ちた。
+ * 「記録」は URL を持つので、読み直しても同じ画面で落ち続けた（#160。バックアップの復元・手での編集で入りうる）。
+ */
+export function sanitizeStats(raw: unknown, defaults: UserStats): UserStats {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return defaults;
+  const s = raw as Partial<Record<keyof UserStats, unknown>>;
+  const levels = Array.isArray(s.unlockedLevels)
+    ? s.unlockedLevels.filter((l): l is Level => LEVELS.includes(l as Level))
+    : [];
+  return {
+    score: "score" in s ? toCount(s.score) : defaults.score,
+    currentStreak: "currentStreak" in s ? toCount(s.currentStreak) : defaults.currentStreak,
+    lastLoginDate: typeof s.lastLoginDate === "string" ? s.lastLoginDate : defaults.lastLoginDate,
+    completedQuestions: "completedQuestions" in s ? toCount(s.completedQuestions) : defaults.completedQuestions,
+    correctAnswers: "correctAnswers" in s ? toCount(s.correctAnswers) : defaults.correctAnswers,
+    unlockedLevels: levels.length > 0 ? levels : defaults.unlockedLevels
+  };
+}
+
+/** ガチャで身に着けたもの（アバター・称号）。どちらも画面にそのまま描く文字 */
+export interface Equipped {
+  avatar?: string;
+  title?: string;
+}
+
+/**
+ * 保存されていた装備（quest_equipped）から、文字の項目だけを残す。
+ * 文字でない値（オブジェクトなど）をそのまま描くと、「記録」のランキングが
+ * "Objects are not valid as a React child" で落ちた（#160）。
+ */
+export function sanitizeEquipped(raw: unknown): Equipped {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
+  const e = raw as Record<string, unknown>;
+  return {
+    ...(typeof e.avatar === "string" && e.avatar !== "" ? { avatar: e.avatar } : {}),
+    ...(typeof e.title === "string" && e.title !== "" ? { title: e.title } : {})
+  };
 }

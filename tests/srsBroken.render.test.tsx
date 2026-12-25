@@ -127,3 +127,28 @@ describe("壊れた quest_daily_log（学習ログ）", () => {
     window.history.pushState({}, "", "/");
   });
 });
+
+/**
+ * 記録（quest_stats）の点数・回答数が null のとき、装備（quest_equipped）が文字でないとき（#160）。
+ * 「記録」の画面が `null.toLocaleString()`・"Objects are not valid as a React child" で落ち、
+ * 「記録」は URL を持つので読み直しても同じ画面で落ち続けた。
+ */
+describe("壊れた quest_stats（記録）と quest_equipped（装備）", () => {
+  it("「記録」を開け、数でない値は 0 にして保存し直す", async () => {
+    localStorage.setItem("quest_stats", JSON.stringify({ score: null, completedQuestions: null, correctAnswers: 3 }));
+    localStorage.setItem("quest_equipped", JSON.stringify({ avatar: { broken: true }, title: "海の探検家" }));
+    window.history.pushState({}, "", "/records");
+    const { default: App } = await import("../src/App");
+    render(<App />);
+
+    await waitFor(() => expect(document.getElementById("vocabulary_loading_screen")).toBeNull());
+    expect(await screen.findByText(/海の探検家/, {}, { timeout: 5000 })).toBeInTheDocument();
+    expect(document.getElementById("self_records_panel")).toHaveTextContent("総スコア");
+    expect(screen.queryByText("画面の表示中に問題が発生しました")).toBeNull();
+    await waitFor(() =>
+      expect(JSON.parse(localStorage.getItem("quest_stats") || "{}")).toMatchObject({ score: 0, completedQuestions: 0, correctAnswers: 3 })
+    );
+    expect(JSON.parse(localStorage.getItem("quest_equipped") || "{}")).toEqual({ title: "海の探検家" });
+    window.history.pushState({}, "", "/");
+  });
+});

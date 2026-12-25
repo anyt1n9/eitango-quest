@@ -164,6 +164,32 @@ describe("ドライブから取ってくる", () => {
     expect(remote!.newer).toBe(true);
   });
 
+  it("JSON として読めない中身（空・途中で切れている）は、投げずに中身無しとして返す（#161）", async () => {
+    // 以前は SyntaxError をそのまま投げ、「ドライブから復元」に
+    // 「Unexpected end of JSON input」という英語の文が出ていた
+    const { impl } = stubFetch([
+      (url) => url.includes("/drive/v3/files?") ? okJson({ files: [{ id: "f1", name: DRIVE_FILE_NAME }] }) : undefined,
+      (url) => url.includes("alt=media")
+        ? { ok: true, status: 200, json: async () => { throw new SyntaxError("Unexpected end of JSON input"); } }
+        : undefined
+    ]);
+    const remote = await fetchRemote("tok", impl);
+    expect(remote!.payload).toBeNull();
+    expect(remote!.newer).toBe(false);
+    expect(remote!.savedAt).toBe(0);
+  });
+
+  it("本文を読んでいる途中の通信の失敗は、壊れたバックアップと取り違えずに投げる", async () => {
+    // 取り違えると、ドライブの無事なバックアップを「保存し直して」と案内し、上書きさせてしまう
+    const { impl } = stubFetch([
+      (url) => url.includes("/drive/v3/files?") ? okJson({ files: [{ id: "f1", name: DRIVE_FILE_NAME }] }) : undefined,
+      (url) => url.includes("alt=media")
+        ? { ok: true, status: 200, json: async () => { throw new TypeError("network error"); } }
+        : undefined
+    ]);
+    await expect(fetchRemote("tok", impl)).rejects.toThrow(TypeError);
+  });
+
   it("壊れたものは「新しい版」と取り違えない", async () => {
     const { impl } = stubFetch([
       (url) => url.includes("/drive/v3/files?") ? okJson({ files: [{ id: "f1", name: DRIVE_FILE_NAME }] }) : undefined,
