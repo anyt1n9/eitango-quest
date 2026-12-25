@@ -6,7 +6,7 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef, lazy, Suspense } from "react";
 import { Level, Word, UserStats, RankingUser } from "./types";
 import { splitStoredWords } from "./storedWords";
-import { DailyLog, sanitizeDailyLog, sanitizeRanking } from "./storedRecords";
+import { DailyLog, Equipped, sanitizeDailyLog, sanitizeEquipped, sanitizeRanking, sanitizeStats } from "./storedRecords";
 import { loadVocabulary } from "./vocabulary";
 import Dashboard from "./components/Dashboard";
 import Quiz from "./components/Quiz";
@@ -165,20 +165,23 @@ function parentFromHistory(screen: Screen): Screen | null {
   return typeof parent === "string" && isTabRoot(parent as Screen) ? (parent as Screen) : null;
 }
 
+/** 記録（quest_stats）の初期値。保存が無い・項目が欠けている・形が合わないときに使う */
+const DEFAULT_STATS: UserStats = {
+  score: 0,
+  currentStreak: 0,
+  lastLoginDate: null,
+  completedQuestions: 0,
+  correctAnswers: 0,
+  unlockedLevels: ["junior"]
+};
+
 export default function App() {
   // 1. 各種永続化ステート
-  const [stats, setStats] = useState<UserStats>(() => {
-    const defaults: UserStats = {
-      score: 0,
-      currentStreak: 0,
-      lastLoginDate: null,
-      completedQuestions: 0,
-      correctAnswers: 0,
-      unlockedLevels: ["junior"]
-    };
-    // 保存済みデータに欠けている項目はデフォルト値で補う
-    return { ...defaults, ...readStoredObject<Partial<UserStats>>("quest_stats", {}) };
-  });
+  // 保存済みデータに欠けている項目・形の合わない項目（null の点数など）はデフォルト値で補う。
+  // 形を見ずに使っていたときは、`{"score":null}` で「記録」の画面が落ち、読み直しても戻れなかった（#160）
+  const [stats, setStats] = useState<UserStats>(() =>
+    sanitizeStats(readStoredObject<Record<string, unknown>>("quest_stats", {}), DEFAULT_STATS)
+  );
 
   // 単語データは3.1MBあるので、起動時ではなく読み込めてから入れる。
   // 読み込みが終わるまでは空なので、保存の副作用を動かしてはいけない
@@ -233,7 +236,7 @@ export default function App() {
       return saved;
     }
     // 初期値に自分のスコアをマッピング
-    const statsScore = readStoredObject<{ score?: number }>("quest_stats", {}).score || 0;
+    const statsScore = sanitizeStats(readStoredObject<Record<string, unknown>>("quest_stats", {}), DEFAULT_STATS).score;
     const withMe = DEFAULT_RANKING.map(u => u.isMe ? { ...u, score: statsScore } : u);
     return withMe.sort((a, b) => b.score - a.score);
   });
@@ -432,8 +435,9 @@ export default function App() {
     return v > 0 ? v : 0;
   });
 
-  const [equipped, setEquipped] = useState<{ avatar?: string; title?: string }>(() =>
-    readStoredObject<{ avatar?: string; title?: string }>("quest_equipped", {})
+  // 文字でない値を残すと、「記録」のランキングが描くときに落ちる（#160）
+  const [equipped, setEquipped] = useState<Equipped>(() =>
+    sanitizeEquipped(readStoredObject<Record<string, unknown>>("quest_equipped", {}))
   );
 
   /**

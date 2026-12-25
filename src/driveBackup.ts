@@ -113,7 +113,16 @@ export async function findBackupFile(
   return files.length > 0 ? (files[0] as DriveFile) : null;
 }
 
-/** バックアップの中身を読む（JSON として解釈できなければ例外） */
+/**
+ * バックアップの中身を読む。JSON として読めない中身（空・途中で切れている）は null を返す。
+ *
+ * 以前は解析の失敗（SyntaxError）をそのまま投げていたので、「ドライブから復元」に
+ * 「Unexpected end of JSON input」という英語の文がそのまま出ていた（#161）。
+ * null にすれば、形の違う中身と同じく isBackupPayload で弾かれ、保存し直しを案内できる。
+ * 通信の失敗（本文を読んでいる途中で切れた、など）は SyntaxError ではないので、これまでどおり投げる。
+ * それを「壊れたバックアップ」と取り違えると、ドライブの無事なバックアップを
+ * この端末の記録で上書きするよう案内してしまう。
+ */
 export async function readBackupFile(
   token: string,
   fileId: string,
@@ -125,7 +134,12 @@ export async function readBackupFile(
     { method: "GET" },
     token
   );
-  return res.json();
+  try {
+    return await res.json();
+  } catch (e) {
+    if (e instanceof SyntaxError) return null;
+    throw e;
+  }
 }
 
 /**
