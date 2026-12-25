@@ -1166,8 +1166,10 @@ express の要求（`~2.0.7`）の範囲内なのでロックファイルだけ�
 **glob・minimatch・ejs の勧告は `package.json` の `overrides` で直した版に差し替えている**
 （どれも `vite-plugin-pwa` → `workbox-build` の中で、サービスワーカーを作るビルドのときにしか動かない）。
 
-- `workbox-build` の中の `glob` を 14.0.3 に（GHSA-3g3m-2fjr-6pw4。AbortSignal で止めたあとも探索が続く）。
-  あわせて `minimatch` が 11.0.3 になる（GHSA-g3hv-75wg-m249。細工したパターンで遅くなる）。
+- `workbox-build` の中の `glob` を 14.0.9 に（はじめは 14.0.3。GHSA-3g3m-2fjr-6pw4。AbortSignal で止めたあとも探索が続く）。
+  あわせて `minimatch` が 11.0.16 になる（はじめは 11.0.3。GHSA-g3hv-75wg-m249。細工したパターンで遅くなる）。
+  2026-12 に glob 14.0.3（`ignore` の展開に上限が無い・波かっこを含む場所で絶対パスの `ignore` が効かない）と
+  minimatch 11.0.3（`escape()` の結果が元の文字と食い違う・展開の記憶が膨らむ）にも勧告が出たので、上書きの版を上げた。
   `workbox-build@7.4.1` は `glob ^11` を求めるので、`npm audit fix` では上がらない（10.2.6 に上がるだけで対象のまま）。
   `workbox-build` が glob から使うのは `globSync(pattern, { cwd, follow, ignore })` だけで、glob 14 でも同じ形。
 - `ejs` を 7.0.2 に。`ejs@3` が CLI のためだけに `jake` → `filelist` → 古い `minimatch` を連れてきていた
@@ -1177,16 +1179,30 @@ express の要求（`~2.0.7`）の範囲内なのでロックファイルだけ�
   （`dist/sw.js` の `url:"…"` を並べて比べる。このときは61件で一致し、`workbox-*.js` のハッシュも同じだった）。
   e2e の「ビルド済みのファイルを配り、オフラインでも開ける」も通すこと。
 - 版は `npm install --before=2026-10-30T00:00:00Z` で選んだ（公開から1週間ほどの版。
-  minimatch の最新 11.0.4 は公開2日だったので避けた）。glob 14 と一緒に入る
+  minimatch の最新 11.0.4 は公開2日だったので避けた）。2026-12 の更新は `npm audit fix --before=2026-12-18T00:00:00Z`
+  （minimatch はこの月に十数回出し直されており、最新は公開当日だった）。glob 14 と一緒に入る
   `@isaacs/nonrecursive-glob-match` は glob と同じ作者の新しい部品。
 - **`workbox-build` の求める範囲が直った版を含むようになったら、上書きを外す**
   （上書きは依存の求める範囲を無視するので、残しておくと次の更新で食い違いに気づけない）。
 
-**残っている4件（low）は deepmerge の1件が連なったもの**（`vite-plugin-pwa` → `workbox-build` →
-`@rollup/plugin-node-resolve` → `deepmerge`。プロトタイプ汚染）。直った版がまだ無く（最新の 4.3.1 も対象）、
-`npm audit fix --force` は `vite-plugin-pwa` を 0.2.1 まで戻すので使わないこと（サービスワーカーが作れなくなる）。
+**2026-12 の勧告8件は、範囲内の直った版へロックファイルを上げて直した**（`npm audit fix --before=…`。
+`package.json` で変えたのは上の glob の上書きだけ）。開発・ビルドのときにしか動かないものが多いが、
+次の2つは**到達する経路**だった。
+- `vite` 6.4.5 → 6.4.6（critical。ネットワークに出ている開発用サーバーでの遠隔コード実行）。
+  `npm run dev` は Vite をミドルウェアとして Express に載せ、`0.0.0.0` で待ち受けるので、
+  同じネットワークの端末から開発用サーバーに届く。本番（`npm start`）は Vite を読み込まない（`isDevServer()`）。
+- `ws` 8.21.0 → 8.23.3（high。自動で返す pong が溜まってメモリを食いつぶす）・`protobufjs` 7.6.5 → 7.6.6（moderate）。
+  どちらも本番の依存（`@google/genai`）の中にある。このアプリは WebSocket を使う Live API も protobuf も使っていないので
+  ふだんは動かないが、本番のサーバーに入る。
+- そのほか `parse5`（jsdom。テストだけ）・`semver` 6（babel。ビルドだけ）・`terser`（ビルドだけ）。
+  `parse5` 8.1.1 は `entities` を 9 に上げる（parse5 からしか使わない）。
+- 上げたあとも `dist/sw.js` は1バイトも変わらなかった（配るファイルの中身のハッシュも同じ）。
+
+以前は deepmerge の1件（low。`vite-plugin-pwa` → `workbox-build` → `@rollup/plugin-node-resolve` → `deepmerge`。
+プロトタイプ汚染）が直った版の無いまま残っていたが、2026-12-25 の時点では `npm audit` が報告していない（版は 4.3.1 のまま）。
+また出ても、`npm audit fix --force` は `vite-plugin-pwa` を 0.2.1 まで戻すので使わないこと（サービスワーカーが作れなくなる）。
 **到達しない経路**でもある。ビルドのときにしか動かず、使い道はプラグインの既定値（定数）を
-読み込み時に一度複製するだけで、外から来た値は渡らない。直った版が出たら上げる。
+読み込み時に一度複製するだけで、外から来た値は渡らない。
 
 ## 画面とURL
 
