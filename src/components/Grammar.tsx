@@ -64,10 +64,11 @@ export default function Grammar({
   const [progress, setProgress] = useState<GrammarProgress>(() =>
     sanitizeGrammarProgress(readStoredObject<Record<string, unknown>>(STORAGE_KEY, {}))
   );
-  // 練習問題を間違えた項目。仕上がった時点で外れる
-  const [wrongTopics, setWrongTopics] = useState<string[]>(() =>
-    readStoredArray<unknown>(WRONG_KEY).filter((id): id is string => typeof id === "string")
-  );
+  // 練習問題を間違えた項目。仕上がった時点で外れる。
+  // 文字でない ID と重複は捨てる（重複が残ると件数が増え、同じ key のボタンが並ぶ）
+  const [wrongTopics, setWrongTopics] = useState<string[]>(() => [
+    ...new Set(readStoredArray<unknown>(WRONG_KEY).filter((id): id is string => typeof id === "string"))
+  ]);
   // 解説データは100KBを超え、使うのはこの画面だけなので必要になってから読む
   const [topics, setTopics] = useState<GrammarTopic[] | null>(null);
 

@@ -255,7 +255,7 @@ describe("進捗", () => {
  * 「文法」は URL を持つので読み直しても同じ画面で落ち続けた。
  */
 describe("壊れた保存データ", () => {
-  it("配列でない進捗や番号でない要素があっても目次と項目を開け、正しい分は残す", async () => {
+  it("配列でない進捗や番号でない要素・重複した ID があっても目次と項目を開け、正しい分は残す", async () => {
     const user = userEvent.setup();
     const [t0, t1, t2] = grammarTopics;
     localStorage.setItem("quest_grammar_progress", JSON.stringify({
@@ -263,10 +263,13 @@ describe("壊れた保存データ", () => {
       [t1.id]: { broken: true },
       [t2.id]: [0, 0, "1", -1]
     }));
-    localStorage.setItem("quest_grammar_wrong", JSON.stringify([null, { a: 1 }, t2.id]));
+    localStorage.setItem("quest_grammar_wrong", JSON.stringify([null, { a: 1 }, t2.id, t2.id]));
     await renderGuide();
 
     expect(document.getElementById(`grammar_topic_${t0.id}`)).toBeInTheDocument();
+    // 重複した ID は1件として数え、ボタンも1つだけ出す
+    expect(screen.getByText("練習問題を間違えた項目（1件）")).toBeInTheDocument();
+    expect(document.querySelectorAll(`[id="grammar_wrong_${t2.id}"]`)).toHaveLength(1);
     await user.click(document.getElementById(`grammar_topic_${t2.id}`)!);
     expect(screen.getByText(`1 / ${t2.questions.length} 正解`)).toBeInTheDocument();
     expect(JSON.parse(localStorage.getItem("quest_grammar_progress") || "{}")).toEqual({ [t2.id]: [0] });
