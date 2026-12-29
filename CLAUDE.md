@@ -404,7 +404,10 @@ Playwright 1.56 がブラウザを入れられずにすべての実行が落ち�
   記録（`quest_stats`）と装備（`quest_equipped`）も同じで、`sanitizeStats()` / `sanitizeEquipped()` を通す。
   `{"score":null}`（JSON に NaN を書くと null になる）で「記録」が `null.toLocaleString()` で落ち、
   文字でない装備はランキングを描くときに落ちて、どちらも読み直しても戻れなかった（#160）。
-  テストは `tests/storedRecords.test.ts` と `tests/srsBroken.render.test.tsx`。
+  文法の進捗（`quest_grammar_progress`）は `src/grammar.ts` の `sanitizeGrammarProgress()` を通す。
+  値が配列でないと `isTopicCleared` の `done.includes` が投げ、「文法」は URL を持つので読み直しても落ちた（#164）。
+  正解数の表示は `solvedCount()` で、いまの問題の番号に当たるものだけを数える。
+  テストは `tests/storedRecords.test.ts` と `tests/srsBroken.render.test.tsx`（文法は `tests/grammar.render.test.tsx` の「壊れた保存データ」）。
 - **ログインボーナスのテスト** — `tests/loginBonus.test.ts` と `tests/records.render.test.tsx`。
   保存している `currentStreak` は「最後に受け取った日の時点の日数」なので、画面にも点数にも
   そのまま使わない。`src/loginBonus.ts` の `currentLoginStreak()`（昨日か今日に受け取っていなければ0）を通す。

@@ -3,7 +3,7 @@ import { useEffect, useMemo, useState } from "react";
 import { GrammarTopic, Level, Word, WordUsage } from "../types";
 import {
   loadGrammar, findTopic, topicsByLevel, searchTopics, verbsForFrames,
-  GrammarProgress, isTopicCleared, levelProgress, nextTopics,
+  GrammarProgress, isTopicCleared, levelProgress, nextTopics, sanitizeGrammarProgress, solvedCount,
   LEVEL_LABELS, LEVEL_ORDER
 } from "../grammar";
 import { loadUsage } from "../usage";
@@ -59,13 +59,16 @@ export default function Grammar({
   }, [openId]);
   const [query, setQuery] = useState("");
   const [levelFilter, setLevelFilter] = useState<Level | "all">("all");
+  // 形の合わない値（配列でない進捗など）は捨てる。そのまま使うと一覧を描くところで投げ、
+  // 「文法」は URL を持つので読み直しても同じ画面で落ち続けた（#164）
   const [progress, setProgress] = useState<GrammarProgress>(() =>
-    readStoredObject<GrammarProgress>(STORAGE_KEY, {})
+    sanitizeGrammarProgress(readStoredObject<Record<string, unknown>>(STORAGE_KEY, {}))
   );
-  // 練習問題を間違えた項目。仕上がった時点で外れる
-  const [wrongTopics, setWrongTopics] = useState<string[]>(() =>
-    readStoredArray<string>(WRONG_KEY)
-  );
+  // 練習問題を間違えた項目。仕上がった時点で外れる。
+  // 文字でない ID と重複は捨てる（重複が残ると件数が増え、同じ key のボタンが並ぶ）
+  const [wrongTopics, setWrongTopics] = useState<string[]>(() => [
+    ...new Set(readStoredArray<unknown>(WRONG_KEY).filter((id): id is string => typeof id === "string"))
+  ]);
   // 解説データは100KBを超え、使うのはこの画面だけなので必要になってから読む
   const [topics, setTopics] = useState<GrammarTopic[] | null>(null);
 
@@ -494,7 +497,7 @@ function TopicDetail({
           <PencilLine className="w-4 h-4 text-gray-500" aria-hidden="true" />
           <h3 className="text-sm font-bold text-gray-900 dark:text-slate-100">練習問題</h3>
           <span className="text-sm tabular-nums text-gray-600">
-            {(progress[topic.id] || []).length} / {topic.questions.length} 正解
+            {solvedCount(topic, progress)} / {topic.questions.length} 正解
           </span>
         </div>
 

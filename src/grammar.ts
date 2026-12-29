@@ -117,6 +117,34 @@ export interface GrammarProgress {
   [topicId: string]: number[];
 }
 
+/**
+ * 保存されていた進捗（quest_grammar_progress）から、使える形のものだけを残す。
+ *
+ * 読み込み（readStoredObject）はオブジェクトであることしか見ず、バックアップの復元も
+ * 値が文字列かしか見ないので、`{"present-tense": 5}` のような値がそのまま届きうる（復元・手での編集）。
+ * そのまま使っていたときは isTopicCleared の `done.includes` が投げ、「文法」は URL を持つので
+ * 読み直しても同じ画面で落ち続けた（#164。ランキング・記録の #151・#160 と同じ形）。
+ * 問題の番号は0以上の整数だけを、重ねずに残す（重なると正解数の表示が問題数を超える）。
+ */
+export function sanitizeGrammarProgress(raw: unknown): GrammarProgress {
+  const out: GrammarProgress = {};
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return out;
+  for (const [id, v] of Object.entries(raw as Record<string, unknown>)) {
+    if (!Array.isArray(v)) continue;
+    out[id] = [...new Set(v.filter((n): n is number => Number.isInteger(n) && n >= 0))];
+  }
+  return out;
+}
+
+/**
+ * 正解した問題の数。いまの問題の番号に当たるものだけを数える
+ * （データを書き直して問題が減ると、保存した番号が問題の数を超えることがある）。
+ */
+export function solvedCount(topic: GrammarTopic, progress: GrammarProgress): number {
+  const done = progress[topic.id] || [];
+  return topic.questions.filter((_, i) => done.includes(i)).length;
+}
+
 /** その項目を仕上げたと言えるか（全問正解しているか） */
 export function isTopicCleared(topic: GrammarTopic, progress: GrammarProgress): boolean {
   const done = progress[topic.id];
