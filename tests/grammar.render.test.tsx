@@ -249,6 +249,31 @@ describe("進捗", () => {
   });
 });
 
+/**
+ * 保存されていた進捗が壊れているとき（#164）。
+ * 値が配列でないと isTopicCleared の `done.includes` が投げて画面ごと落ち、
+ * 「文法」は URL を持つので読み直しても同じ画面で落ち続けた。
+ */
+describe("壊れた保存データ", () => {
+  it("配列でない進捗や番号でない要素があっても目次と項目を開け、正しい分は残す", async () => {
+    const user = userEvent.setup();
+    const [t0, t1, t2] = grammarTopics;
+    localStorage.setItem("quest_grammar_progress", JSON.stringify({
+      [t0.id]: 5,
+      [t1.id]: { broken: true },
+      [t2.id]: [0, 0, "1", -1]
+    }));
+    localStorage.setItem("quest_grammar_wrong", JSON.stringify([null, { a: 1 }, t2.id]));
+    await renderGuide();
+
+    expect(document.getElementById(`grammar_topic_${t0.id}`)).toBeInTheDocument();
+    await user.click(document.getElementById(`grammar_topic_${t2.id}`)!);
+    expect(screen.getByText(`1 / ${t2.questions.length} 正解`)).toBeInTheDocument();
+    expect(JSON.parse(localStorage.getItem("quest_grammar_progress") || "{}")).toEqual({ [t2.id]: [0] });
+    expect(JSON.parse(localStorage.getItem("quest_grammar_wrong") || "[]")).toEqual([t2.id]);
+  });
+});
+
 describe("間違えた項目の記録", () => {
   /** 最初の練習問題を、正解／不正解を指定して解く */
   async function answerFirstQuestion(user: ReturnType<typeof userEvent.setup>, correct: boolean) {

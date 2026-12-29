@@ -2,7 +2,8 @@ import { describe, it, expect } from "vitest";
 import { grammarTopics } from "../src/data/grammar";
 import {
   findTopic, topicsByLevel, searchTopics, verbsForFrames, topicsForFrames,
-  isTopicCleared, levelProgress, nextTopics, LEVEL_LABELS, LEVEL_ORDER
+  isTopicCleared, levelProgress, nextTopics, LEVEL_LABELS, LEVEL_ORDER,
+  sanitizeGrammarProgress, solvedCount
 } from "../src/grammar";
 import { VERB_PATTERNS } from "../src/usage";
 import { initialVocabulary } from "../src/data/vocabulary";
@@ -291,6 +292,27 @@ describe("進捗", () => {
 
   it("手を付けていない項目は仕上がりでない", () => {
     expect(isTopicCleared(topic, {})).toBe(false);
+  });
+
+  it("保存されていた進捗のうち、配列でない値と番号でない要素を捨てる（#164）", () => {
+    // そのまま使っていたときは isTopicCleared の done.includes が投げ、「文法」が開けなくなった
+    const saved = sanitizeGrammarProgress({
+      a: 5, b: {}, c: null, d: "0,1",
+      e: [0, 0, "1", -1, 1.5, null, 2],
+      f: []
+    });
+    expect(saved).toEqual({ e: [0, 2], f: [] });
+    expect(sanitizeGrammarProgress(null)).toEqual({});
+    expect(sanitizeGrammarProgress([[0]])).toEqual({});
+    // 正しい形はそのまま
+    const ok = { [topic.id]: [1, 0] };
+    expect(sanitizeGrammarProgress(ok)).toEqual(ok);
+  });
+
+  it("正解数は、いまの問題の番号に当たるものだけを数える", () => {
+    const n = topic.questions.length;
+    expect(solvedCount(topic, { [topic.id]: [0, n, n + 5] })).toBe(1);
+    expect(solvedCount(topic, {})).toBe(0);
   });
 
   it("レベルごとの達成数を数える", () => {
